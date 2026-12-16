@@ -89,7 +89,13 @@ jobs:
           DSH_RELEASE_STORE_PASSWORD: ${{ env.DSH_RELEASE_STORE_PASSWORD }}
           DSH_RELEASE_KEY_ALIAS: ${{ env.DSH_RELEASE_KEY_ALIAS }}
           DSH_RELEASE_KEY_PASSWORD: ${{ env.DSH_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease bundleRelease
+        # Maven Central answers runners with 429 on cold caches; Gradle retries
+        # 429 but gives up after 3 attempts starting at 1 s.
+        run: >-
+          ./gradlew --no-daemon
+          -Dorg.gradle.internal.network.retry.max.attempts=6
+          -Dorg.gradle.internal.network.retry.initial.backOff=2000
+          assembleRelease bundleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: dsh-android-${{ github.run_id }}
