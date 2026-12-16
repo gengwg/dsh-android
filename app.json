@@ -19,7 +19,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"],
-      "package": "com.anonymous.dshandroid",
+      "package": "io.github.gengwg.dsh",
       "versionCode": 2
     },
     "web": {
@@ -29,6 +29,7 @@
       "expo-router",
       "expo-secure-store",
       "./plugins/withCodedExceptionNames",
+      "./plugins/withLightTheme",
       "./plugins/withReleaseSigning",
       "./plugins/withThirdPartyNotices"
     ],

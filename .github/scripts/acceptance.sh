@@ -134,14 +134,14 @@ function type_text {
 }
 
 function launch_app {
-  adb shell am start -W -n com.anonymous.dshandroid/.MainActivity >/dev/null
+  adb shell am start -W -n io.github.gengwg.dsh/.MainActivity >/dev/null
 }
 
 adb wait-for-device
 # shellcheck disable=SC2016
 adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 2; done'
 adb install -r android/app/build/outputs/apk/release/app-release.apk
-adb shell pm clear com.anonymous.dshandroid
+adb shell pm clear io.github.gengwg.dsh
 adb logcat -c
 launch_app
 
@@ -171,7 +171,7 @@ adb shell input keyevent KEYCODE_ENTER
 
 wait_for_text "7361"
 
-adb shell am force-stop com.anonymous.dshandroid
+adb shell am force-stop io.github.gengwg.dsh
 launch_app
 wait_for_text "DSH Sessions"
 
