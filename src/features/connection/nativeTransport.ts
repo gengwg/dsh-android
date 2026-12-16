@@ -220,8 +220,21 @@ export async function bootstrapDshConnection(
   return { version: 1, serverUrl: server.origin, cookies };
 }
 
+export type DshQrLoginFailure = 'invalid-code' | 'unreachable' | 'used-or-expired' | 'refused';
+
+/** A QR sign-in failure with the step that failed; messages never include the ticket. */
+export class DshQrLoginError extends Error {
+  constructor(
+    readonly reason: DshQrLoginFailure,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DshQrLoginError';
+  }
+}
+
 function invalidQrLogin(): never {
-  throw new Error('Invalid DSH sign-in QR code');
+  throw new DshQrLoginError('invalid-code', 'Invalid DSH sign-in QR code');
 }
 
 /** Reads dsh's single-use Remote login invitation: `<root>?login=qr#<ticket>`. */
@@ -270,23 +283,38 @@ export async function redeemDshQrLogin(
     });
   } catch {
     // Native errors can echo the request body.
-    throw new Error('DSH QR sign-in request failed');
+    throw new DshQrLoginError('unreachable', 'DSH QR sign-in request failed');
   }
 
-  validateResponseAuthority(response, server);
+  try {
+    validateResponseAuthority(response, server);
+  } catch {
+    throw new DshQrLoginError('refused', 'DSH response authority does not match the server');
+  }
   if (response.status === 410) {
-    throw new Error('DSH sign-in QR code is invalid, expired, or already used');
+    throw new DshQrLoginError(
+      'used-or-expired',
+      'DSH sign-in QR code is invalid, expired, or already used',
+    );
   }
   if (response.status !== 204) {
-    throw new Error(`DSH QR sign-in returned HTTP ${response.status}`);
+    throw new DshQrLoginError('refused', `DSH QR sign-in returned HTTP ${response.status}`);
   }
-  const parsed = parseSetCookieHeaders(getSetCookieHeaders(response), {
-    url: server,
-    now: options.now,
-  });
-  const cookies = mergeCookies([], parsed, options.now);
+  let cookies: DshCookie[];
+  try {
+    const parsed = parseSetCookieHeaders(getSetCookieHeaders(response), {
+      url: server,
+      now: options.now,
+    });
+    cookies = mergeCookies([], parsed, options.now);
+  } catch (error) {
+    throw new DshQrLoginError(
+      'refused',
+      error instanceof Error ? error.message : 'Invalid DSH QR sign-in response',
+    );
+  }
   if (cookies.length === 0) {
-    throw new Error('DSH QR sign-in did not return reusable credentials');
+    throw new DshQrLoginError('refused', 'DSH QR sign-in did not return reusable credentials');
   }
   return { version: 1, serverUrl: server.origin, cookies };
 }

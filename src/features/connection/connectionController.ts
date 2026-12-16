@@ -1,6 +1,12 @@
 import { createDshComposition, type DshComposition } from './dshComposition';
 import { clearCredentials, loadCredentials, saveCredentials } from './credentials';
-import { bootstrapDshConnection, createNativeTransport, redeemDshQrLogin } from './nativeTransport';
+import {
+  bootstrapDshConnection,
+  createNativeTransport,
+  DshQrLoginError,
+  type DshQrLoginFailure,
+  redeemDshQrLogin,
+} from './nativeTransport';
 import type { DshCredentials } from './types';
 
 export type ConnectionStatus =
@@ -27,6 +33,19 @@ interface ConnectionControllerDependencies {
   redeemDshQrLogin: typeof redeemDshQrLogin;
   createNativeTransport: typeof createNativeTransport;
   createDshComposition: typeof createDshComposition;
+}
+
+const QR_FAILURE_MESSAGES: Record<DshQrLoginFailure, string> = {
+  'invalid-code': 'This is not a DSH sign-in QR code. Use the code from Settings > Remote connection in DSH.',
+  unreachable:
+    'Could not reach the DSH server in this QR code. Check that this phone can reach it, for example that Tailscale is connected with its DNS turned on.',
+  'used-or-expired': 'This QR code was already used or has expired. Show a new code in DSH and scan it again.',
+  refused: 'The DSH server did not accept this sign-in. Show a new code in DSH and scan it again.',
+};
+
+function qrFailureMessage(error: unknown): string {
+  if (error instanceof DshQrLoginError) return QR_FAILURE_MESSAGES[error.reason];
+  return 'Signed in with the QR code, but could not open the connection. Try again.';
 }
 
 const DEFAULT_DEPENDENCIES: ConnectionControllerDependencies = {
@@ -217,7 +236,7 @@ export class DshConnectionController {
         allowInsecureHttp: input.allowInsecureHttp,
         signal,
       }),
-      'Could not connect. Check the server URL and launch token.',
+      () => 'Could not connect. Check the server URL and launch token.',
     );
   }
 
@@ -228,13 +247,13 @@ export class DshConnectionController {
         allowInsecureHttp: input.allowInsecureHttp,
         signal,
       }),
-      'Could not sign in with the QR code. Show a new code in DSH and scan it again.',
+      qrFailureMessage,
     );
   }
 
   private async signIn(
     obtainCredentials: (signal: AbortSignal | undefined) => Promise<DshCredentials>,
-    failure: string,
+    failureMessage: (error: unknown) => string,
   ): Promise<void> {
     const operation = this.begin('connecting');
     const disposed = await this.disposeComposition();
@@ -250,9 +269,9 @@ export class DshConnectionController {
       const credentials = await obtainCredentials(this.abort?.signal);
       if (!this.isCurrent(operation)) return;
       await this.establish(operation, credentials);
-    } catch {
+    } catch (error) {
       if (this.isCurrent(operation)) {
-        this.publish({ status: 'disconnected', error: failure });
+        this.publish({ status: 'disconnected', error: failureMessage(error) });
       }
     }
   }

@@ -418,24 +418,42 @@ describe('DSH QR sign-in', () => {
 
   it('reports a used or expired code', async () => {
     const fetch: NativeFetch = async () => response(410);
-    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toThrow(
-      'DSH sign-in QR code is invalid, expired, or already used',
-    );
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toMatchObject({
+      reason: 'used-or-expired',
+      message: 'DSH sign-in QR code is invalid, expired, or already used',
+    });
+  });
+
+  it('reports a refused sign-in by status', async () => {
+    const fetch: NativeFetch = async () => response(403);
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toMatchObject({
+      reason: 'refused',
+    });
+  });
+
+  it('reports an unparseable code as invalid before any request', async () => {
+    const fetch = jest.fn();
+    await expect(
+      redeemDshQrLogin({ qrUrl: 'https://dsh.test/?login=qr#short', fetch }),
+    ).rejects.toMatchObject({ reason: 'invalid-code' });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('rejects a success without a session cookie', async () => {
     const fetch: NativeFetch = async () => response(204);
-    await expect(redeemDshQrLogin({ qrUrl: QR, fetch, now: NOW })).rejects.toThrow(
-      'DSH QR sign-in did not return reusable credentials',
-    );
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch, now: NOW })).rejects.toMatchObject({
+      reason: 'refused',
+      message: 'DSH QR sign-in did not return reusable credentials',
+    });
   });
 
   it('redacts native fetch failures', async () => {
     const fetch: NativeFetch = async () => {
       throw new Error(`failed with body ${TICKET}`);
     };
-    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toThrow(
-      /^DSH QR sign-in request failed$/,
-    );
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toMatchObject({
+      reason: 'unreachable',
+      message: 'DSH QR sign-in request failed',
+    });
   });
 });
