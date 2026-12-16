@@ -62,6 +62,18 @@ export interface BootstrapDshConnectionOptions extends ServerUrlOptions {
   now?: number;
 }
 
+export interface DshQrLogin {
+  serverUrl: string;
+  ticket: string;
+}
+
+export interface RedeemDshQrLoginOptions extends ServerUrlOptions {
+  qrUrl: string;
+  signal?: AbortSignal;
+  fetch?: NativeFetch;
+  now?: number;
+}
+
 export interface NativeTransportOptions extends ServerUrlOptions {
   serverUrl: string;
   credentials: DshCredentials;

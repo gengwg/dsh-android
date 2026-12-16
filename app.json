@@ -18,6 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.CAMERA"],
       "package": "com.anonymous.dshandroid",
       "versionCode": 2
     },

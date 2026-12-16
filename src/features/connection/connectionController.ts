@@ -1,6 +1,6 @@
 import { createDshComposition, type DshComposition } from './dshComposition';
 import { clearCredentials, loadCredentials, saveCredentials } from './credentials';
-import { bootstrapDshConnection, createNativeTransport } from './nativeTransport';
+import { bootstrapDshConnection, createNativeTransport, redeemDshQrLogin } from './nativeTransport';
 import type { DshCredentials } from './types';
 
 export type ConnectionStatus =
@@ -24,6 +24,7 @@ interface ConnectionControllerDependencies {
   saveCredentials: typeof saveCredentials;
   clearCredentials: typeof clearCredentials;
   bootstrapDshConnection: typeof bootstrapDshConnection;
+  redeemDshQrLogin: typeof redeemDshQrLogin;
   createNativeTransport: typeof createNativeTransport;
   createDshComposition: typeof createDshComposition;
 }
@@ -33,6 +34,7 @@ const DEFAULT_DEPENDENCIES: ConnectionControllerDependencies = {
   saveCredentials,
   clearCredentials,
   bootstrapDshConnection,
+  redeemDshQrLogin,
   createNativeTransport,
   createDshComposition,
 };
@@ -203,11 +205,37 @@ export class DshConnectionController {
     }
   }
 
-  async connect(input: {
+  connect(input: {
     serverUrl: string;
     launchToken: string;
     allowInsecureHttp?: boolean;
   }): Promise<void> {
+    return this.signIn(
+      (signal) => this.dependencies.bootstrapDshConnection({
+        serverUrl: input.serverUrl,
+        launchToken: input.launchToken,
+        allowInsecureHttp: input.allowInsecureHttp,
+        signal,
+      }),
+      'Could not connect. Check the server URL and launch token.',
+    );
+  }
+
+  connectWithQr(input: { qrUrl: string; allowInsecureHttp?: boolean }): Promise<void> {
+    return this.signIn(
+      (signal) => this.dependencies.redeemDshQrLogin({
+        qrUrl: input.qrUrl,
+        allowInsecureHttp: input.allowInsecureHttp,
+        signal,
+      }),
+      'Could not sign in with the QR code. Show a new code in DSH and scan it again.',
+    );
+  }
+
+  private async signIn(
+    obtainCredentials: (signal: AbortSignal | undefined) => Promise<DshCredentials>,
+    failure: string,
+  ): Promise<void> {
     const operation = this.begin('connecting');
     const disposed = await this.disposeComposition();
     if (!this.isCurrent(operation)) return;
@@ -219,20 +247,12 @@ export class DshConnectionController {
       return;
     }
     try {
-      const credentials = await this.dependencies.bootstrapDshConnection({
-        serverUrl: input.serverUrl,
-        launchToken: input.launchToken,
-        allowInsecureHttp: input.allowInsecureHttp,
-        signal: this.abort?.signal,
-      });
+      const credentials = await obtainCredentials(this.abort?.signal);
       if (!this.isCurrent(operation)) return;
       await this.establish(operation, credentials);
     } catch {
       if (this.isCurrent(operation)) {
-        this.publish({
-          status: 'disconnected',
-          error: 'Could not connect. Check the server URL and launch token.',
-        });
+        this.publish({ status: 'disconnected', error: failure });
       }
     }
   }

@@ -11,9 +11,11 @@ import type {
   BootstrapDshConnectionOptions,
   DshCookie,
   DshCredentials,
+  DshQrLogin,
   NativeTransport,
   NativeTransportOptions,
   NativeWebSocketConstructor,
+  RedeemDshQrLoginOptions,
   ServerUrlOptions,
 } from './types';
 
@@ -23,6 +25,9 @@ const MAX_TRANSPORT_URL_LENGTH = 8192;
 const MAX_LOCATION_LENGTH = 4096;
 const CONNECT_PATH = '/connect';
 const CONNECT_TARGET_PATH = '/api/remote.mux';
+// dsh refuses invitation URLs over 2331 bytes, the QR code capacity it targets.
+const MAX_QR_LOGIN_LENGTH = 2331;
+const QR_LOGIN_SEARCH = '?login=qr';
 
 function invalidServerUrl(): never {
   throw new Error('Invalid DSH server URL');
@@ -211,6 +216,77 @@ export async function bootstrapDshConnection(
   const cookies = mergeCookies([], parsed, options.now);
   if (cookies.length === 0) {
     throw new Error('DSH bootstrap did not return reusable credentials');
+  }
+  return { version: 1, serverUrl: server.origin, cookies };
+}
+
+function invalidQrLogin(): never {
+  throw new Error('Invalid DSH sign-in QR code');
+}
+
+/** Reads dsh's single-use Remote login invitation: `<root>?login=qr#<ticket>`. */
+export function parseDshQrLogin(
+  input: string,
+  options: ServerUrlOptions = {},
+): DshQrLogin {
+  const value = input.trim();
+  if (value.length > MAX_QR_LOGIN_LENGTH) invalidQrLogin();
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    invalidQrLogin();
+  }
+  const ticket = url.hash.slice(1);
+  if (url.search !== QR_LOGIN_SEARCH || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+    invalidQrLogin();
+  }
+  let server: URL;
+  try {
+    server = parseDshServerUrl(`${url.protocol}//${url.host}${url.pathname}`, options);
+  } catch {
+    invalidQrLogin();
+  }
+  if (url.username || url.password || /^https?:\/\/[^/]*@/i.test(value)) invalidQrLogin();
+  return { serverUrl: server.origin, ticket };
+}
+
+export async function redeemDshQrLogin(
+  options: RedeemDshQrLoginOptions,
+): Promise<DshCredentials> {
+  const { serverUrl, ticket } = parseDshQrLogin(options.qrUrl, options);
+  const server = new URL(serverUrl);
+  const loginUrl = new URL(`/${QR_LOGIN_SEARCH}`, server);
+  const doFetch = options.fetch ?? expoFetch;
+  let response: Response;
+  try {
+    response = await doFetch(loginUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', Origin: server.origin },
+      body: ticket,
+      credentials: 'omit',
+      redirect: 'manual',
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+  } catch {
+    // Native errors can echo the request body.
+    throw new Error('DSH QR sign-in request failed');
+  }
+
+  validateResponseAuthority(response, server);
+  if (response.status === 410) {
+    throw new Error('DSH sign-in QR code is invalid, expired, or already used');
+  }
+  if (response.status !== 204) {
+    throw new Error(`DSH QR sign-in returned HTTP ${response.status}`);
+  }
+  const parsed = parseSetCookieHeaders(getSetCookieHeaders(response), {
+    url: server,
+    now: options.now,
+  });
+  const cookies = mergeCookies([], parsed, options.now);
+  if (cookies.length === 0) {
+    throw new Error('DSH QR sign-in did not return reusable credentials');
   }
   return { version: 1, serverUrl: server.origin, cookies };
 }

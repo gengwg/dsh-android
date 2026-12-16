@@ -112,6 +112,50 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
+  it('signs in with a scanned QR code and saves the returned credentials', async () => {
+    const qrCredentials = credentials('https://desk.example.com');
+    const redeemDshQrLogin = jest.fn(async () => qrCredentials);
+    const bootstrapDshConnection = jest.fn();
+    const saveCredentials = jest.fn(async () => {});
+    const created = composition();
+    const controller = new DshConnectionController({
+      redeemDshQrLogin,
+      bootstrapDshConnection,
+      saveCredentials,
+      createDshComposition: jest.fn(async () => created),
+    });
+
+    await controller.connectWithQr({ qrUrl: 'https://desk.example.com/?login=qr#ticket' });
+
+    expect(redeemDshQrLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ qrUrl: 'https://desk.example.com/?login=qr#ticket' }),
+    );
+    expect(bootstrapDshConnection).not.toHaveBeenCalled();
+    expect(saveCredentials).toHaveBeenCalledWith(qrCredentials, expect.anything());
+    expect(controller.getComposition()).toBe(created);
+    expect(controller.getSnapshot().serverUrl).toBe(qrCredentials.serverUrl);
+    await controller.dispose();
+  });
+
+  it('reports a failed QR sign-in without connecting', async () => {
+    const createDshComposition = jest.fn();
+    const controller = new DshConnectionController({
+      redeemDshQrLogin: jest.fn(async () => {
+        throw new Error('DSH sign-in QR code is invalid, expired, or already used');
+      }),
+      createDshComposition,
+    });
+
+    await controller.connectWithQr({ qrUrl: 'https://desk.example.com/?login=qr#ticket' });
+
+    expect(createDshComposition).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({
+      status: 'disconnected',
+      error: 'Could not sign in with the QR code. Show a new code in DSH and scan it again.',
+    });
+    await controller.dispose();
+  });
+
   it('persists the latest transport cookie after an establishment-time refresh', async () => {
     const saveCredentials = jest.fn<
       Promise<void>,
