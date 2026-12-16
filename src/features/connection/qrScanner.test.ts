@@ -58,8 +58,22 @@ describe('scanDshQrCode', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
+  it('returns undefined when Play services reports Back as a failed scan', async () => {
+    camera.launchScanner.mockRejectedValue(
+      Object.assign(new Error('Barcode scanning failed'), {
+        code: 'ERR_BARCODE_SCANNING_FAILED',
+      }),
+    );
+
+    await expect(scanDshQrCode()).resolves.toBeUndefined();
+  });
+
   it('rejects when Play services cannot scan', async () => {
-    camera.launchScanner.mockRejectedValue(new Error('Google Play Services unavailable'));
+    camera.launchScanner.mockRejectedValue(
+      Object.assign(new Error('Google Play Services unavailable'), {
+        code: 'ERR_GOOGLE_PLAY_SERVICES_UNAVAILABLE',
+      }),
+    );
     await expect(scanDshQrCode()).rejects.toThrow('Google Play Services unavailable');
     expect(remove).toHaveBeenCalledTimes(1);
   });

@@ -1,12 +1,14 @@
 import { CameraView } from 'expo-camera';
 
-const CANCELLED = 'ERR_BARCODE_SCANNING_CANCELLED';
+// Play services reports Back in the open scanner as a failed scan, not a
+// cancelled one (seen on an Android 16 emulator), so both mean "dismissed".
+const DISMISSED = new Set(['ERR_BARCODE_SCANNING_CANCELLED', 'ERR_BARCODE_SCANNING_FAILED']);
 const SCAN_EVENT_GRACE_MS = 1000;
 
 /**
  * Opens the Google code scanner, which runs in Play services and needs no
- * camera permission. Resolves to the QR text, or undefined if the user backs
- * out; rejects when no scanner is available.
+ * camera permission. Resolves to the QR text, or undefined if the scanner was
+ * dismissed; rejects when it cannot open.
  */
 export async function scanDshQrCode(): Promise<string | undefined> {
   // launchScanner silently does nothing when the scanner is missing.
@@ -26,7 +28,7 @@ export async function scanDshQrCode(): Promise<string | undefined> {
     // channel and normally arrives first, so wait briefly in case it is late.
     return await Promise.race([scan, delay(SCAN_EVENT_GRACE_MS)]);
   } catch (error) {
-    if ((error as { code?: unknown }).code === CANCELLED) return undefined;
+    if (DISMISSED.has(String((error as { code?: unknown }).code))) return undefined;
     throw error;
   } finally {
     subscription.remove();

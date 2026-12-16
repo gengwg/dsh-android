@@ -2,10 +2,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { withDangerousMod } = require('@expo/config-plugins');
 
-// Expo infers each native error code from its exception's class name, such as
-// ERR_BARCODE_SCANNING_CANCELLED. Release builds minify with R8, which renames
-// those classes, so JS would see codes like ERR_A instead.
-const RULE = '-keepnames class * extends expo.modules.kotlin.exception.CodedException';
+// Expo infers each native error code from its exception's simple class name,
+// such as ERR_BARCODE_SCANNING_CANCELLED. Release builds minify with R8, which
+// renames those classes (ERR_TZ) and strips the InnerClasses attribute that
+// simple names of nested classes need (ERR_CAMERA_EXCEPTIONS$_...).
+const RULE = [
+  '-keepattributes InnerClasses',
+  '-keepnames class * extends expo.modules.kotlin.exception.CodedException',
+].join('\n');
 
 module.exports = function withCodedExceptionNames(config) {
   return withDangerousMod(config, [
