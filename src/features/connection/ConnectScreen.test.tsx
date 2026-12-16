@@ -87,6 +87,34 @@ describe('ConnectScreen', () => {
     });
   });
 
+  it('ignores a second tap while a scan is open', async () => {
+    let finish: (value: string) => void = () => {};
+    mockScan.mockReset();
+    mockScan.mockImplementation(() => new Promise<string>((resolve) => {
+      finish = resolve;
+    }));
+    mockController.connectWithQr.mockClear();
+    const renderer = createRoot();
+    await act(async () => {
+      renderer.render(<ConnectScreen />);
+    });
+
+    await act(async () => {
+      scanButton(renderer).props.onClick();
+      scanButton(renderer).props.onClick();
+    });
+    await act(async () => {
+      finish('https://dsh.test/?login=qr#ticket');
+    });
+
+    expect(mockScan).toHaveBeenCalledTimes(1);
+    expect(mockController.connectWithQr).toHaveBeenCalledTimes(1);
+    mockScan.mockReset();
+    await act(async () => {
+      renderer.unmount();
+    });
+  });
+
   it('does nothing when the scan is cancelled', async () => {
     mockScan.mockResolvedValueOnce(undefined);
     mockController.connectWithQr.mockClear();
@@ -119,7 +147,7 @@ describe('ConnectScreen', () => {
 
     expect(mockController.connectWithQr).not.toHaveBeenCalled();
     expect(texts(renderer)).toContain(
-      'The QR scanner is not available on this device. Use a launch token instead.',
+      'The QR scanner could not start. Use a launch token instead.',
     );
     await act(async () => {
       renderer.unmount();

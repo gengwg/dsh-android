@@ -39,6 +39,14 @@ describe('scanDshQrCode', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for a scan event that arrives after the launch resolves', async () => {
+    camera.launchScanner.mockImplementation(async () => {
+      setTimeout(() => emit({ data: 'https://dsh.test/?login=qr#late' }), 10);
+    });
+
+    await expect(scanDshQrCode()).resolves.toBe('https://dsh.test/?login=qr#late');
+  });
+
   it('returns undefined when the user cancels', async () => {
     camera.launchScanner.mockRejectedValue(
       Object.assign(new Error('Barcode scanning was cancelled'), {

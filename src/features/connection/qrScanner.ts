@@ -1,6 +1,7 @@
 import { CameraView } from 'expo-camera';
 
 const CANCELLED = 'ERR_BARCODE_SCANNING_CANCELLED';
+const SCAN_EVENT_GRACE_MS = 1000;
 
 /**
  * Opens the Google code scanner, which runs in Play services and needs no
@@ -12,18 +13,26 @@ export async function scanDshQrCode(): Promise<string | undefined> {
   if (!CameraView.isModernBarcodeScannerAvailable) {
     throw new Error('QR scanner unavailable');
   }
-  let scanned: string | undefined;
+  let resolveScan: (data: string) => void = () => {};
+  const scan = new Promise<string>((resolve) => {
+    resolveScan = resolve;
+  });
   const subscription = CameraView.onModernBarcodeScanned((event) => {
-    scanned = event.data;
+    resolveScan(event.data);
   });
   try {
-    // Android sends the scan event before this promise resolves.
     await CameraView.launchScanner({ barcodeTypes: ['qr'] });
+    // A resolved launch means a code was read; its event travels on a separate
+    // channel and normally arrives first, so wait briefly in case it is late.
+    return await Promise.race([scan, delay(SCAN_EVENT_GRACE_MS)]);
   } catch (error) {
     if ((error as { code?: unknown }).code === CANCELLED) return undefined;
     throw error;
   } finally {
     subscription.remove();
   }
-  return scanned;
+}
+
+function delay(ms: number): Promise<undefined> {
+  return new Promise((resolve) => setTimeout(() => resolve(undefined), ms));
 }

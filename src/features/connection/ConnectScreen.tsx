@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Button,
   Pressable,
@@ -22,6 +22,8 @@ export function ConnectScreen() {
   const [showLaunchToken, setShowLaunchToken] = useState(false);
   const [allowInsecureHttp, setAllowInsecureHttp] = useState(false);
   const [scanError, setScanError] = useState<string>();
+  // A ref, not state: a second tap can land before a re-render disables the button.
+  const scanning = useRef(false);
   const connecting = snapshot.status === 'connecting';
 
   async function connect() {
@@ -34,16 +36,21 @@ export function ConnectScreen() {
   }
 
   async function scanQrCode() {
+    if (scanning.current) return;
+    scanning.current = true;
     setScanError(undefined);
-    let qrUrl: string | undefined;
     try {
-      qrUrl = await scanDshQrCode();
-    } catch {
-      setScanError('The QR scanner is not available on this device. Use a launch token instead.');
-      return;
+      let qrUrl: string | undefined;
+      try {
+        qrUrl = await scanDshQrCode();
+      } catch {
+        setScanError('The QR scanner could not start. Use a launch token instead.');
+        return;
+      }
+      if (qrUrl !== undefined) await controller.connectWithQr({ qrUrl, allowInsecureHttp });
+    } finally {
+      scanning.current = false;
     }
-    if (qrUrl === undefined) return;
-    await controller.connectWithQr({ qrUrl, allowInsecureHttp });
   }
 
   return (
