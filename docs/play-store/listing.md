@@ -36,9 +36,14 @@ These are facts about the app; choose the form answers in Play Console.
 - No analytics, advertising, crash-reporting, or location code.
 - The QR scanner runs in Google Play services; the app receives only the decoded text.
 
-## Permissions after 1.0.2
+## Permissions
 
-1.0.2 still declares unused template permissions (overlay, storage up to Android 12, biometric); later builds block them. `INTERNET` and `ACCESS_NETWORK_STATE` are used to reach the DSH server and to reconnect. `VIBRATE` comes from React Native. No camera, microphone, location, or contacts permission is requested.
+From 1.0.3 the app declares only `INTERNET`, `ACCESS_NETWORK_STATE`, and `VIBRATE`; 1.0.2 also declared unused template permissions (overlay, storage up to Android 12, biometric). `INTERNET` and `ACCESS_NETWORK_STATE` are used to reach the DSH server and to reconnect. `VIBRATE` comes from React Native. No camera, microphone, location, or contacts permission is requested.
+
+## Release notes for 1.0.3
+
+- QR sign-in errors say what went wrong, such as a server the phone cannot reach.
+- Removes permissions the app never used.
 
 ## Release notes for 1.0.2
 
