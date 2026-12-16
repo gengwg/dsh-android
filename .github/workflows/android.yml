@@ -82,24 +82,28 @@ jobs:
           echo "DSH_RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "DSH_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "DSH_RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-      - name: Build release APK
+      - name: Build release APK and AAB
         working-directory: android
         env:
           DSH_RELEASE_STORE_FILE: ${{ env.DSH_RELEASE_STORE_FILE }}
           DSH_RELEASE_STORE_PASSWORD: ${{ env.DSH_RELEASE_STORE_PASSWORD }}
           DSH_RELEASE_KEY_ALIAS: ${{ env.DSH_RELEASE_KEY_ALIAS }}
           DSH_RELEASE_KEY_PASSWORD: ${{ env.DSH_RELEASE_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: dsh-android-${{ github.run_id }}
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
         uses: >-
           softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
-          files: android/app/build/outputs/apk/release/app-release.apk
+          files: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true

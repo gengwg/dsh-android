@@ -28,7 +28,7 @@ A JDK and Android SDK are required for a development build or APK. This checkout
 ```sh
 source .tooling/env.sh
 ./node_modules/.bin/expo prebuild --platform android --no-install
-./android/gradlew --no-daemon -p android assembleRelease
+./android/gradlew --no-daemon -p android assembleRelease bundleRelease
 ```
 
 For the debug-only emulator variant:
@@ -63,7 +63,7 @@ The checked-in dependency graph uses an npm override to Zod `4.6.7`, which addre
 
 ## CI and signed releases
 
-`.github/workflows/android.yml` runs all Jest tests, typecheck, lint, production audit, Expo Doctor, Metro export, and the Gradle release build on pushes and pull requests. Tagging `v*` additionally decodes the protected signing key from GitHub Secrets, builds the APK with the custom release certificate, and publishes a GitHub release. Tags containing a hyphen are prereleases; stable tags such as `v1.0.0` are final releases. Non-tagged builds use the development signing fallback only.
+`.github/workflows/android.yml` runs all Jest tests, typecheck, lint, production audit, Expo Doctor, Metro export, and the Gradle release build on pushes and pull requests. Tagging `v*` additionally decodes the protected signing key from GitHub Secrets, builds the APK and the Play Store AAB with the custom release certificate, and publishes both in a GitHub release. Tags containing a hyphen are prereleases; stable tags such as `v1.0.0` are final releases. Non-tagged builds use the development signing fallback only.
 
 The signing key and passwords are supplied only through the `DSH_RELEASE_*` secrets/environment variables. They are never committed to the repository or printed by the build.
 
