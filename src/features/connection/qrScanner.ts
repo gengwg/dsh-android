@@ -28,11 +28,17 @@ export async function scanDshQrCode(): Promise<string | undefined> {
     // channel and normally arrives first, so wait briefly in case it is late.
     return await Promise.race([scan, delay(SCAN_EVENT_GRACE_MS)]);
   } catch (error) {
-    if (DISMISSED.has(String((error as { code?: unknown }).code))) return undefined;
+    if (DISMISSED.has(errorCode(error))) return undefined;
     throw error;
   } finally {
     subscription.remove();
   }
+}
+
+// withCodedExceptionNames keeps class names through R8, but not the nested-class
+// metadata, so release builds prefix the outer class: ERR_CAMERA_EXCEPTIONS$_...
+function errorCode(error: unknown): string {
+  return String((error as { code?: unknown }).code).replace(/^ERR_[A-Z_]+\$_/, 'ERR_');
 }
 
 function delay(ms: number): Promise<undefined> {

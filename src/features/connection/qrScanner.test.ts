@@ -68,6 +68,16 @@ describe('scanDshQrCode', () => {
     await expect(scanDshQrCode()).resolves.toBeUndefined();
   });
 
+  it('recognizes the outer-class-prefixed codes of minified release builds', async () => {
+    camera.launchScanner.mockRejectedValue(
+      Object.assign(new Error('Barcode scanning failed'), {
+        code: 'ERR_CAMERA_EXCEPTIONS$_BARCODE_SCANNING_FAILED',
+      }),
+    );
+
+    await expect(scanDshQrCode()).resolves.toBeUndefined();
+  });
+
   it('rejects when Play services cannot scan', async () => {
     camera.launchScanner.mockRejectedValue(
       Object.assign(new Error('Google Play Services unavailable'), {
