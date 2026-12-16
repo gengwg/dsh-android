@@ -3,7 +3,9 @@ import type { ConnectionWebSocket } from '@deepseek-ai/dsh-client-connection/cli
 import {
   bootstrapDshConnection,
   createNativeTransport,
+  parseDshQrLogin,
   parseDshServerUrl,
+  redeemDshQrLogin,
 } from '../nativeTransport';
 import type {
   DshCredentials,
@@ -344,5 +346,96 @@ describe('authenticated native transport', () => {
       cookies: [],
     });
     expect(onAuthenticationFailure).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DSH QR sign-in', () => {
+  const TICKET = `test_qr_ticket_${'x'.repeat(28)}`;
+  const QR = `https://dsh.test/?login=qr#${TICKET}`;
+
+  function errorMessage(run: () => unknown): string {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return '';
+  }
+
+  it('reads the server and one-time ticket from a dsh login QR code', () => {
+    expect(parseDshQrLogin(QR)).toEqual({
+      serverUrl: 'https://dsh.test',
+      ticket: TICKET,
+    });
+  });
+
+  it.each([
+    ['a path', `https://dsh.test/app/?login=qr#${TICKET}`],
+    ['a launch token', `https://dsh.test/?login=qr&token=x#${TICKET}`],
+    ['another login mode', `https://dsh.test/?login=pair#${TICKET}`],
+    ['a short ticket', `https://dsh.test/?login=qr#${TICKET.slice(1)}`],
+    ['a long ticket', `https://dsh.test/?login=qr#${TICKET}x`],
+    ['a backslash authority', `https:\\\\evil.test\\@dsh.test/?login=qr#${TICKET}`],
+    ['no ticket', 'https://dsh.test/?login=qr'],
+    ['user info', `https://user@dsh.test/?login=qr#${TICKET}`],
+    ['plain HTTP', `http://dsh.test/?login=qr#${TICKET}`],
+    ['a non-URL', 'not a url'],
+  ])('rejects a code with %s without echoing the ticket', (_case, input) => {
+    const message = errorMessage(() => parseDshQrLogin(input));
+    expect(message).not.toBe('');
+    expect(message).not.toContain(TICKET);
+  });
+
+  it('allows HTTP only with explicit opt-in', () => {
+    expect(
+      parseDshQrLogin(`http://dsh.test:47123/?login=qr#${TICKET}`, {
+        allowInsecureHttp: true,
+      }).serverUrl,
+    ).toBe('http://dsh.test:47123');
+  });
+
+  it('posts the ticket once and keeps the returned session cookie', async () => {
+    const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+    fetch.mockResolvedValue(response(204, { setCookie: [COOKIE] }));
+
+    const result = await redeemDshQrLogin({ qrUrl: QR, fetch, now: NOW });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [input, init] = fetch.mock.calls[0];
+    expect(String(input)).toBe('https://dsh.test/?login=qr');
+    expect(init).toMatchObject({
+      method: 'POST',
+      body: TICKET,
+      credentials: 'omit',
+      redirect: 'manual',
+    });
+    const headers = new Headers(init?.headers);
+    expect(headers.get('Content-Type')).toBe('text/plain');
+    expect(headers.get('Origin')).toBe('https://dsh.test');
+    expect(result).toEqual(credentials());
+    expect(JSON.stringify(result)).not.toContain(TICKET);
+  });
+
+  it('reports a used or expired code', async () => {
+    const fetch: NativeFetch = async () => response(410);
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toThrow(
+      'DSH sign-in QR code is invalid, expired, or already used',
+    );
+  });
+
+  it('rejects a success without a session cookie', async () => {
+    const fetch: NativeFetch = async () => response(204);
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch, now: NOW })).rejects.toThrow(
+      'DSH QR sign-in did not return reusable credentials',
+    );
+  });
+
+  it('redacts native fetch failures', async () => {
+    const fetch: NativeFetch = async () => {
+      throw new Error(`failed with body ${TICKET}`);
+    };
+    await expect(redeemDshQrLogin({ qrUrl: QR, fetch })).rejects.toThrow(
+      /^DSH QR sign-in request failed$/,
+    );
   });
 });

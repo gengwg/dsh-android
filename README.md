@@ -4,7 +4,7 @@ Native Expo SDK 58 client for an existing DeepSeek Harness (DSH) server. The app
 
 ## Features
 
-- One-time launch-token bootstrap with a show/hide entry control and encrypted cookie storage with Expo Secure Store.
+- Sign-in by scanning DSH's one-time Remote connection QR code, or with a one-time launch token (show/hide entry control). Cookies are stored encrypted with Expo Secure Store.
 - Workspace selection, session lists, session creation, and saved preferences.
 - Conversation history, prompting, streaming, cancellation, and older-message paging.
 - Permission approvals and structured user questions, including continued questions after timeout/reconnect.
@@ -22,6 +22,8 @@ npm start
 ```
 
 In the app, enter the DSH base URL and a launch token from the server's connection link. HTTPS is required by default. HTTP requires an explicit opt-in in the UI and can expose prompts and credentials; Android may still block cleartext traffic. Do not enable cleartext traffic globally for a production build.
+
+To sign in by QR code, open Settings > Remote connection in DSH on a signed-in device, show a sign-in code, and tap **Scan QR code** in the app. The code works once and expires; the app sends it only to the server named in the code. Scanning uses the Google code scanner from Play services, so the app needs no camera permission. For [DSH for Linux](https://github.com/gengwg/dsh-linux), turn on its Remote access setting, which serves DSH over HTTPS through `tailscale serve`, and put the phone on the same tailnet.
 
 A JDK and Android SDK are required for a development build or APK. This checkout includes an ignored project-local toolchain under `.tooling/`; no system JDK or Android SDK installation is required:
 

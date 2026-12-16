@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Button,
   Pressable,
@@ -13,6 +13,7 @@ import {
 
 import { StatusBanner } from '../../components/StatusBanner';
 import { useConnection } from './ConnectionProvider';
+import { scanDshQrCode } from './qrScanner';
 
 export function ConnectScreen() {
   const { controller, snapshot } = useConnection();
@@ -20,6 +21,9 @@ export function ConnectScreen() {
   const [launchToken, setLaunchToken] = useState('');
   const [showLaunchToken, setShowLaunchToken] = useState(false);
   const [allowInsecureHttp, setAllowInsecureHttp] = useState(false);
+  const [scanError, setScanError] = useState<string>();
+  // A ref, not state: a second tap can land before a re-render disables the button.
+  const scanning = useRef(false);
   const connecting = snapshot.status === 'connecting';
 
   async function connect() {
@@ -31,12 +35,37 @@ export function ConnectScreen() {
     }
   }
 
+  async function scanQrCode() {
+    if (scanning.current) return;
+    scanning.current = true;
+    setScanError(undefined);
+    try {
+      let qrUrl: string | undefined;
+      try {
+        qrUrl = await scanDshQrCode();
+      } catch {
+        setScanError('The QR scanner could not start. Use a launch token instead.');
+        return;
+      }
+      if (qrUrl !== undefined) await controller.connectWithQr({ qrUrl, allowInsecureHttp });
+    } finally {
+      scanning.current = false;
+    }
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Connect to DSH' }} />
       <Text style={styles.title}>Connect to DSH</Text>
-      <Text>Use your DSH base URL and a launch token from its connection link.</Text>
+      <Text>Scan the sign-in QR code from Settings &gt; Remote connection in DSH, or use your DSH base URL and a launch token from its connection link.</Text>
       {snapshot.error && <StatusBanner text={snapshot.error} tone="error" />}
+      {scanError && <StatusBanner text={scanError} tone="error" />}
+      <Button
+        accessibilityLabel="Scan QR code"
+        title="Scan QR code"
+        disabled={connecting}
+        onPress={() => void scanQrCode()}
+      />
       <TextInput
         accessibilityLabel="DSH server URL"
         autoCapitalize="none"
@@ -78,7 +107,7 @@ export function ConnectScreen() {
         onPress={() => void connect()}
       />
       <Text style={styles.note}>
-        The launch token is used once and is not saved. Reusable cookies are encrypted with Expo Secure Store.
+        QR codes and launch tokens are used once and are not saved. Reusable cookies are encrypted with Expo Secure Store.
       </Text>
     </ScrollView>
   );
