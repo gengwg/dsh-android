@@ -2,7 +2,7 @@
   "expo": {
     "name": "dsh-android",
     "slug": "dsh-android",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "scheme": "dsh-android",
     "icon": "./assets/icon.png",
@@ -20,7 +20,7 @@
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"],
       "package": "io.github.gengwg.dsh",
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "favicon": "./assets/favicon.png"
