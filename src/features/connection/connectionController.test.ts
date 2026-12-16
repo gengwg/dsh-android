@@ -3,7 +3,7 @@ import { installConnection } from '@deepseek-ai/dsh-client-connection/client';
 
 import { NativeInteractionController } from '../interactions';
 import { DshConnectionController } from './connectionController';
-import { createNativeTransport } from './nativeTransport';
+import { createNativeTransport, DshQrLoginError } from './nativeTransport';
 import type { CredentialStoreOptions, DshCredentials, NativeTransport } from './types';
 
 function credentials(serverUrl = 'https://dsh.example.com'): DshCredentials {
@@ -137,11 +137,16 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
-  it('reports a failed QR sign-in without connecting', async () => {
+  it.each([
+    ['unreachable', 'Could not reach the DSH server in this QR code.'],
+    ['used-or-expired', 'This QR code was already used or has expired.'],
+    ['refused', 'The DSH server did not accept this sign-in.'],
+    ['invalid-code', 'This is not a DSH sign-in QR code.'],
+  ] as const)('explains a %s QR sign-in failure without connecting', async (reason, message) => {
     const createDshComposition = jest.fn();
     const controller = new DshConnectionController({
       redeemDshQrLogin: jest.fn(async () => {
-        throw new Error('DSH sign-in QR code is invalid, expired, or already used');
+        throw new DshQrLoginError(reason, 'transport detail');
       }),
       createDshComposition,
     });
@@ -149,10 +154,25 @@ describe('DshConnectionController', () => {
     await controller.connectWithQr({ qrUrl: 'https://desk.example.com/?login=qr#ticket' });
 
     expect(createDshComposition).not.toHaveBeenCalled();
-    expect(controller.getSnapshot()).toMatchObject({
-      status: 'disconnected',
-      error: 'Could not sign in with the QR code. Show a new code in DSH and scan it again.',
+    expect(controller.getSnapshot().status).toBe('disconnected');
+    expect(controller.getSnapshot().error).toContain(message);
+    await controller.dispose();
+  });
+
+  it('separates a connection failure after a successful QR sign-in', async () => {
+    const controller = new DshConnectionController({
+      redeemDshQrLogin: jest.fn(async () => credentials('https://desk.example.com')),
+      saveCredentials: jest.fn(async () => {}),
+      createDshComposition: jest.fn(async () => {
+        throw new Error('composition failed');
+      }),
     });
+
+    await controller.connectWithQr({ qrUrl: 'https://desk.example.com/?login=qr#ticket' });
+
+    expect(controller.getSnapshot().error).toBe(
+      'Signed in with the QR code, but could not open the connection. Try again.',
+    );
     await controller.dispose();
   });
 
