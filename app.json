@@ -18,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.dshandroid",
+      "package": "io.github.gengwg.dsh",
       "versionCode": 2
     },
     "web": {
