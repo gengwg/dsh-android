@@ -18,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "blockedPermissions": ["android.permission.CAMERA"],
+      "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"],
       "package": "com.anonymous.dshandroid",
       "versionCode": 2
     },
@@ -28,6 +28,7 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "./plugins/withCodedExceptionNames",
       "./plugins/withReleaseSigning",
       "./plugins/withThirdPartyNotices"
     ],
