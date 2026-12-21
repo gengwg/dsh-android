@@ -85,4 +85,6 @@ Keep launch tokens, cookies, and authorization values out of logs, errors, scree
 
 ## License and notices
 
-DSH Android is available under the [MIT License](LICENSE). Production dependency attributions are collected in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and regenerated with `npm run notices`. The same notices are embedded in the app bundle as `assets/third-party-notices.html`. See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+DSH Android's first-party code and documentation are available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE), a source-available license. Third-party components retain their own licenses. Earlier versions released under MIT remain under MIT.
+
+Production dependency attributions are collected in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and regenerated with `npm run notices`. The same notices are embedded in the app bundle as `assets/third-party-notices.html`. See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and [SECURITY.md](SECURITY.md) for private vulnerability reporting.

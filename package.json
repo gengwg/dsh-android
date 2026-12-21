@@ -1,6 +1,7 @@
 {
   "name": "dsh-android",
   "version": "1.0.3",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "index.ts",
   "dependencies": {
     "@deepseek-ai/cordis": "4.0.5",
