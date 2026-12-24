@@ -83,6 +83,39 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
+  it('shows a lost connection as reconnecting, and a first attempt as connecting', async () => {
+    const created = composition();
+    const { connection } = created.context;
+    let ready: (host: { home: string }) => void = () => {};
+    let lose: () => void = () => {};
+    connection.registerGenerationSource((signal, reportReady) => new Promise((resolve) => {
+      ready = reportReady;
+      lose = resolve;
+      signal.addEventListener('abort', () => resolve());
+    }));
+    const controller = new DshConnectionController({
+      loadCredentials: jest.fn(async () => credentials()),
+      saveCredentials: jest.fn(async () => {}),
+      createDshComposition: jest.fn(async () => created),
+    });
+    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+    const status = () => controller.getSnapshot().status;
+
+    await controller.restore();
+    const loop = connection.start({}, { backoffBaseMs: 1, backoffMaxMs: 1 });
+    const seen: string[] = [];
+    for (const step of [() => lose(), () => ready({ home: '/home/test' }), () => lose(), () => ready({ home: '/home/test' })]) {
+      await settle();
+      step();
+      await settle();
+      seen.push(status());
+    }
+    loop.stop();
+    await controller.dispose();
+
+    expect(seen).toEqual(['connecting', 'connected', 'reconnecting', 'connected']);
+  });
+
   it('fences an older bootstrap behind the latest connect', async () => {
     let resolveFirst: ((value: DshCredentials) => void) | undefined;
     const first = new Promise<DshCredentials>((resolve) => {

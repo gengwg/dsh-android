@@ -192,7 +192,9 @@ export class DshConnectionController {
     } else if (state === 'disconnected') {
       this.publish({ status: 'reconnecting' });
     } else if (state === 'connecting') {
-      this.publish({ status: 'connecting' });
+      // The client reports a lost connection as connecting again.
+      const lost = this.snapshot.status === 'connected' || this.snapshot.status === 'reconnecting';
+      this.publish({ status: lost ? 'reconnecting' : 'connecting' });
     }
   }
 
