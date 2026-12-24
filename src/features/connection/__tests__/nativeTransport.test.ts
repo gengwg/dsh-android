@@ -311,6 +311,9 @@ describe('authenticated native transport', () => {
   });
 
   describe('after a refused socket', () => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+
     function refusedSocket(fetch: NativeFetch, overrides: Partial<NativeTransportOptions> = {}) {
       const onAuthenticationFailure = jest.fn();
       const transport = createNativeTransport(
@@ -320,18 +323,84 @@ describe('authenticated native transport', () => {
         unknown as FakeWebSocket;
       return { socket, onAuthenticationFailure };
     }
-    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+    const settle = (ms = 60_000) => jest.advanceTimersByTimeAsync(ms);
 
-    it('reports a session the server refuses', async () => {
+    it('reports a session the server still refuses seconds later', async () => {
       const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
-      fetch.mockResolvedValue(response(401));
+      fetch.mockImplementation(async () => response(401));
       const { socket, onAuthenticationFailure } = refusedSocket(fetch);
 
       socket.emit('error');
+      await settle(1_000);
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
       await settle();
 
-      expect(String(fetch.mock.calls[0]?.[0])).toBe('https://dsh.test/api/remote.mux');
+      expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+        'https://dsh.test/api/remote.mux',
+        'https://dsh.test/api/remote.mux',
+      ]);
       expect(onAuthenticationFailure).toHaveBeenCalledTimes(1);
+    });
+
+    // DSH 0.3 answers 401 to a valid cookie for a moment while it starts.
+    it.each([
+      ['a refused socket', false],
+      ['an API call', true],
+    ])('keeps the login when a starting server answers one 401 after %s', async (_case, viaApi) => {
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation(async () => response(404)).mockResolvedValueOnce(response(401));
+      const onAuthenticationFailure = jest.fn();
+      const transport = createNativeTransport(
+        transportOptions(fetch, { onAuthenticationFailure }),
+      );
+
+      if (viaApi) await transport.fetch('api/workspace.list', {});
+      else (transport.createWebSocket('/api/remote.mux') as unknown as FakeWebSocket).emit('error');
+      await settle();
+
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
+    });
+
+    it('runs one check at a time and gives up on one that hangs', async () => {
+      let open = 0;
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+        open += 1;
+        init?.signal?.addEventListener('abort', () => {
+          open -= 1;
+          reject(new Error('aborted'));
+        });
+      }));
+      const { socket } = refusedSocket(fetch);
+
+      for (let i = 0; i < 8; i += 1) {
+        socket.emit('error');
+        await settle(100);
+      }
+      expect(open).toBe(1);
+
+      await settle();
+      expect(open).toBe(0);
+      socket.emit('error');
+      await settle(100);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops between the two answers when the connection ends', async () => {
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation(async () => response(401));
+      const owner = new AbortController();
+      const { socket, onAuthenticationFailure } = refusedSocket(fetch, { signal: owner.signal });
+
+      socket.emit('error');
+      await settle(1_000);
+      owner.abort();
+      await settle(0);
+      expect(jest.getTimerCount()).toBe(0);
+      await settle();
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
     });
 
     it.each<[string, NativeFetch]>([
@@ -396,7 +465,8 @@ describe('authenticated native transport', () => {
     );
   });
 
-  it('reports HTTP 401 to the connection owner', async () => {
+  it('reports a repeated HTTP 401 to the connection owner', async () => {
+    jest.useFakeTimers();
     const onAuthenticationFailure = jest.fn();
     const transport = createNativeTransport(transportOptions(
       async () => response(401),
@@ -404,6 +474,8 @@ describe('authenticated native transport', () => {
     ));
 
     await transport.fetch('api/workspace.list', {});
+    await jest.advanceTimersByTimeAsync(60_000);
+    jest.useRealTimers();
     expect(onAuthenticationFailure).toHaveBeenCalledTimes(1);
   });
 

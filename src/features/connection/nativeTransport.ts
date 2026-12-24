@@ -28,6 +28,8 @@ const REMOTE_MUX_PATH = '/api/remote.mux';
 // dsh refuses invitation URLs over 2331 bytes, the QR code capacity it targets.
 const MAX_QR_LOGIN_LENGTH = 2331;
 const QR_LOGIN_SEARCH = '?login=qr';
+const SESSION_CHECK_TIMEOUT_MS = 10_000;
+const SESSION_RECHECK_DELAY_MS = 5_000;
 
 function invalidServerUrl(): never {
   throw new Error('Invalid DSH server URL');
@@ -330,6 +332,18 @@ export async function redeemDshQrLogin(
   return { version: 1, serverUrl: server.origin, cookies };
 }
 
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done);
+  });
+}
+
 export function createNativeTransport(options: NativeTransportOptions): NativeTransport {
   const server = parseDshServerUrl(options.serverUrl, options);
   if (options.credentials.version !== 1) {
@@ -401,18 +415,42 @@ export function createNativeTransport(options: NativeTransportOptions): NativeTr
     }
     validateResponseAuthority(response, server);
     redirectTarget(response, requestUrl, server);
-    if (response.status === 401) options.onAuthenticationFailure?.();
+    if (response.status === 401) void checkSession();
     refreshCookies(response, requestUrl);
     return response;
   };
 
-  // A socket does not say why it was refused; the same route over HTTP answers
-  // 401 for a dead session, which authenticatedFetch reports.
-  const checkSession = (): void => {
-    if (options.signal?.aborted) return;
-    authenticatedFetch(REMOTE_MUX_PATH, { signal: options.signal }).catch(() => {
+  const sessionRefused = async (): Promise<boolean> => {
+    if (options.signal?.aborted) return false;
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), SESSION_CHECK_TIMEOUT_MS);
+    try {
+      const { status } = await authenticatedFetch(REMOTE_MUX_PATH, {
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeout.signal])
+          : timeout.signal,
+      });
+      return status === 401;
+    } catch {
       // An unreachable server says nothing about the session.
-    });
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // A socket does not say why it was refused; the same route over HTTP does.
+  // DSH also answers 401 to a good session for a moment while it starts, so only
+  // a second 401, seconds later, ends the session.
+  let checking = false;
+  const checkSession = async (): Promise<void> => {
+    if (checking || !options.onAuthenticationFailure) return;
+    checking = true;
+    if (await sessionRefused()) {
+      await pause(SESSION_RECHECK_DELAY_MS, options.signal);
+      if (await sessionRefused()) options.onAuthenticationFailure();
+    }
+    checking = false;
   };
 
   return {

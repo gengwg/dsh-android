@@ -354,8 +354,10 @@ describe('DshConnectionController', () => {
     });
 
     await controller.restore();
+    jest.useFakeTimers();
     await transport?.fetch('api/test', {});
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await jest.advanceTimersByTimeAsync(60_000);
+    jest.useRealTimers();
 
     expect(clearCredentials).toHaveBeenCalledTimes(1);
     expect(created.dispose).toHaveBeenCalledTimes(1);
