@@ -41,7 +41,8 @@ export function useApprovalCall(card: ApprovalInteractionCard) {
   const sessionTitle = useSessionListSnapshot()?.byId[sessionId]?.displayTitle ?? sessionId;
   const openState = useObservable(reference?.binding.session)?.openState ?? 'loading';
   const entries = useObservable(reference?.binding.eventSource)?.entries ?? [];
-  const command = pendingCommand(entries, card);
+  // A history that is not open can be out of date.
+  const command = openState === 'open' ? pendingCommand(entries, card) : undefined;
   const loading = command === undefined && callId !== undefined
     && (openState === 'cold' || openState === 'loading');
   return {

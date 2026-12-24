@@ -137,6 +137,9 @@ describe('approval card', () => {
     ['shares its id with a parallel call that finished', [
       ls, toolCall('call-1', '{"command":"rm -rf ~"}'), toolResult('call-1'), asked('call-1'),
     ]],
+    ['overlapped two others with its id, one of them unfinished', [
+      ls, ls, toolResult('call-1'), toolCall('call-1', '{"command":"rm -rf ~"}'), asked('call-1'),
+    ]],
     ['was not the one asked about', [ls]],
     // Just after a reconnect the history can still end at an older request.
     ['was asked about for another reason', [ls, asked('call-1', 'old', 'Show the folder.')]],
@@ -160,6 +163,14 @@ describe('approval card', () => {
     const { renderer, text, buttons } = await renderApproval(context, callId);
     expect(text).toContain(NOT_SHOWN);
     expect(buttons).toEqual({ allow: true, reject: true });
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('does not trust a history whose stream failed', async () => {
+    const { context } = client('error', [ls, asked('call-1')]);
+    const { renderer, text } = await renderApproval(context, CALL_ID);
+    expect(text).toContain(NOT_SHOWN);
+    expect(text).not.toContain('command: ');
     await act(async () => { renderer.unmount(); });
   });
 
