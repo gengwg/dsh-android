@@ -264,6 +264,26 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
+  it('ends session checks at sign-out', async () => {
+    let signal: AbortSignal | undefined;
+    const controller = new DshConnectionController({
+      loadCredentials: jest.fn(async () => credentials()),
+      saveCredentials: jest.fn(async () => {}),
+      clearCredentials: jest.fn(async () => {}),
+      createNativeTransport: (options) => {
+        signal = options.signal;
+        return createNativeTransport(options);
+      },
+      createDshComposition: jest.fn(async () => composition()),
+    });
+
+    await controller.restore();
+    expect(signal?.aborted).toBe(false);
+    await controller.signOut();
+    expect(signal?.aborted).toBe(true);
+    await controller.dispose();
+  });
+
   it('expires authentication, clears credentials, and tears down the client', async () => {
     const saved = credentials();
     const created = composition();

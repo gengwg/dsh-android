@@ -139,6 +139,7 @@ export class DshConnectionController {
       serverUrl: credentials.serverUrl,
       credentials,
       allowInsecureHttp,
+      signal: this.abort?.signal,
       onCredentialsChange: (updated) => {
         if (!this.isCurrent(operation)) return;
         if (updated.cookies.length === 0) {

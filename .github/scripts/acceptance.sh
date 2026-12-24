@@ -9,7 +9,7 @@ if [[ ! "$DSH_TEST_LAUNCH_TOKEN" =~ ^[A-Za-z0-9_-]+$ ]]; then
   exit 1
 fi
 
-connect_url="${DSH_TEST_SERVER_URL%/}/connect?token=${DSH_TEST_LAUNCH_TOKEN}&interactions=answer"
+connect_url="${DSH_TEST_SERVER_URL%/}/?token=${DSH_TEST_LAUNCH_TOKEN}"
 set +e
 http_code="$(curl --silent --output /dev/null --write-out '%{http_code}' \
   --connect-timeout 10 --max-time 20 \
@@ -17,7 +17,7 @@ http_code="$(curl --silent --output /dev/null --write-out '%{http_code}' \
 curl_status=$?
 set -e
 printf 'Bootstrap preflight: curl=%d HTTP=%s\n' "$curl_status" "$http_code"
-if [[ "$curl_status" -ne 0 || "$http_code" != 302 ]]; then
+if [[ "$curl_status" -ne 0 || "$http_code" != 303 ]]; then
   exit 1
 fi
 
