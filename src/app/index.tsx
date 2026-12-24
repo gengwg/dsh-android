@@ -51,15 +51,17 @@ export default function SessionsScreen() {
     };
   }, []);
 
+  const listReady = workspaces?.phase === 'ready';
   const effectiveWorkspaceId = workspaces
     ? selectInitialWorkspaceId(workspaces, workspaceId)
     : workspaceId;
 
   useEffect(() => {
-    if (preferenceLoaded) void savePreferredWorkspaceId(effectiveWorkspaceId).catch(() => {
+    // An unloaded list is empty and would erase the saved choice.
+    if (preferenceLoaded && listReady) void savePreferredWorkspaceId(effectiveWorkspaceId).catch(() => {
       setActionError('Workspace preference could not be saved.');
     });
-  }, [effectiveWorkspaceId, preferenceLoaded]);
+  }, [effectiveWorkspaceId, listReady, preferenceLoaded]);
 
   const rows = useMemo(
     () => workspaces && sessions
