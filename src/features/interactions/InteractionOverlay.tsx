@@ -1,10 +1,27 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import { ApprovalCard } from '../../components/ApprovalCard';
 import { StatusBanner } from '../../components/StatusBanner';
 import { UserQuestionsCard } from '../../components/UserQuestionsCard';
 import { useInteractionSnapshot, useNativeInteractions } from './InteractionProvider';
+import type { ApprovalInteractionCard } from './types';
+import { useApprovalCall } from './useApprovalCall';
+
+function PendingApproval({ card, onDecision }: {
+  card: ApprovalInteractionCard;
+  onDecision: ComponentProps<typeof ApprovalCard>['onDecision'];
+}) {
+  const call = useApprovalCall(card);
+  return (
+    <ApprovalCard
+      toolName={card.toolName}
+      {...call}
+      reason={card.displayReason?.en ?? card.reason}
+      onDecision={onDecision}
+    />
+  );
+}
 
 export function InteractionOverlay() {
   const controller = useNativeInteractions();
@@ -18,10 +35,9 @@ export function InteractionOverlay() {
       {snapshot.pending.map((card) => {
         if (card.kind === 'approval') {
           return (
-            <ApprovalCard
+            <PendingApproval
               key={card.key}
-              toolName={card.toolName}
-              reason={card.displayReason?.en ?? card.reason}
+              card={card}
               onDecision={(outcome) => {
                 setError(undefined);
                 if (!controller.answerApproval(card.key, outcome)) {

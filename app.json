@@ -39,7 +39,8 @@
       "./plugins/withCodedExceptionNames",
       "./plugins/withLightTheme",
       "./plugins/withReleaseSigning",
-      "./plugins/withThirdPartyNotices"
+      "./plugins/withThirdPartyNotices",
+      "./plugins/withoutWebSocketRedirects"
     ],
     "experiments": {
       "typedRoutes": true

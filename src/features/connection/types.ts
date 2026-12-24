@@ -1,6 +1,5 @@
 import type {
   ClientTransportHooks,
-  ConnectionInteractions,
   ConnectionWebSocket,
   ConnectionWebSocketFactory,
 } from '@deepseek-ai/dsh-client-connection/client';
@@ -56,7 +55,6 @@ export interface NativeWebSocketConstructor {
 export interface BootstrapDshConnectionOptions extends ServerUrlOptions {
   serverUrl: string;
   launchToken: string;
-  interactions?: ConnectionInteractions;
   signal?: AbortSignal;
   fetch?: NativeFetch;
   now?: number;
@@ -80,6 +78,8 @@ export interface NativeTransportOptions extends ServerUrlOptions {
   fetch?: NativeFetch;
   webSocket?: NativeWebSocketConstructor;
   now?: () => number;
+  /** Ends session checks when the owning connection does. */
+  signal?: AbortSignal;
   onCredentialsChange?: (credentials: DshCredentials) => void;
   onAuthenticationFailure?: () => void;
 }

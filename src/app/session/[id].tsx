@@ -60,6 +60,8 @@ function SessionScreen({ sessionId }: { sessionId: string }) {
       const result = await submitPrompt(reference.binding.session, draft);
       if (result.ok) {
         setDraft('');
+        // Leaving now would cancel the delayed save and keep the sent text.
+        void persistDraft('');
       } else {
         setActionError(`Prompt was not accepted (${result.error.code}). Your draft was preserved.`);
       }

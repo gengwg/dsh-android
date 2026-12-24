@@ -32,7 +32,7 @@ These are facts about the app; choose the form answers in Play Console.
 
 - The developer operates no server and receives no user data.
 - Data leaves the device only to the DSH server the user signs in to: prompts, messages, approvals, answers, and authentication cookies, all over HTTPS unless the user turns on the development HTTP option.
-- On the device: sign-in cookies, the selected workspace, and drafts, encrypted with Expo Secure Store and excluded from backups. Users delete them by signing out or uninstalling.
+- On the device: sign-in cookies, the selected workspace, and drafts, encrypted with Expo Secure Store and excluded from backups. Signing out deletes the cookies; uninstalling deletes everything.
 - No analytics, advertising, crash-reporting, or location code.
 - The QR scanner runs in Google Play services; the app receives only the decoded text.
 

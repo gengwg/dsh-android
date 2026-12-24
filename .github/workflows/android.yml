@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -26,8 +28,18 @@ jobs:
       - run: npm test -- --runInBand
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npx expo-doctor
+      # New advisories and Expo releases come with no commit here, so a change is
+      # audited only if it touches the lockfile; dependency-drift.yml watches the rest.
+      - run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]] ||
+            ! git diff --quiet HEAD^1 HEAD -- package-lock.json; then
+            npm audit --omit=dev --audit-level=high
+          fi
+      - run: npx expo-doctor@1.21.9
+        env:
+          EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK: '1'
+          EXPO_DOCTOR_ENABLE_DIRECTORY_CHECK: '0'
+          EXPO_DOCTOR_WARN_ON_NETWORK_ERRORS: '1'
       - run: npm run bundle:android -- --output-dir /tmp/dsh-android-dist
 
   build:

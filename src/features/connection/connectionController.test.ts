@@ -83,6 +83,39 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
+  it('shows a lost connection as reconnecting, and a first attempt as connecting', async () => {
+    const created = composition();
+    const { connection } = created.context;
+    let ready: (host: { home: string }) => void = () => {};
+    let lose: () => void = () => {};
+    connection.registerGenerationSource((signal, reportReady) => new Promise((resolve) => {
+      ready = reportReady;
+      lose = resolve;
+      signal.addEventListener('abort', () => resolve());
+    }));
+    const controller = new DshConnectionController({
+      loadCredentials: jest.fn(async () => credentials()),
+      saveCredentials: jest.fn(async () => {}),
+      createDshComposition: jest.fn(async () => created),
+    });
+    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+    const status = () => controller.getSnapshot().status;
+
+    await controller.restore();
+    const loop = connection.start({}, { backoffBaseMs: 1, backoffMaxMs: 1 });
+    const seen: string[] = [];
+    for (const step of [() => lose(), () => ready({ home: '/home/test' }), () => lose(), () => ready({ home: '/home/test' })]) {
+      await settle();
+      step();
+      await settle();
+      seen.push(status());
+    }
+    loop.stop();
+    await controller.dispose();
+
+    expect(seen).toEqual(['connecting', 'connected', 'reconnecting', 'connected']);
+  });
+
   it('fences an older bootstrap behind the latest connect', async () => {
     let resolveFirst: ((value: DshCredentials) => void) | undefined;
     const first = new Promise<DshCredentials>((resolve) => {
@@ -109,6 +142,24 @@ describe('DshConnectionController', () => {
 
     expect(createDshComposition).toHaveBeenCalledTimes(1);
     expect(controller.getSnapshot().serverUrl).toBe(secondCredentials.serverUrl);
+    await controller.dispose();
+  });
+
+  it.each([
+    ['https://dsh.example.com', 'https://dsh.example.com'],
+    // A pasted launch link carries the token; only its address may stay on screen.
+    ['https://dsh.example.com/?token=test-launch-token', 'https://dsh.example.com/'],
+  ])('keeps the entered address %s when sign-in fails', async (entered, kept) => {
+    const controller = new DshConnectionController({
+      bootstrapDshConnection: jest.fn(async () => {
+        throw new Error('refused');
+      }),
+    });
+
+    await controller.connect({ serverUrl: entered, launchToken: 'test-launch-token' });
+
+    expect(controller.getSnapshot()).toMatchObject({ status: 'disconnected', serverUrl: kept });
+    expect(JSON.stringify(controller.getSnapshot())).not.toContain('test-launch-token');
     await controller.dispose();
   });
 
@@ -264,6 +315,26 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
+  it('ends session checks at sign-out', async () => {
+    let signal: AbortSignal | undefined;
+    const controller = new DshConnectionController({
+      loadCredentials: jest.fn(async () => credentials()),
+      saveCredentials: jest.fn(async () => {}),
+      clearCredentials: jest.fn(async () => {}),
+      createNativeTransport: (options) => {
+        signal = options.signal;
+        return createNativeTransport(options);
+      },
+      createDshComposition: jest.fn(async () => composition()),
+    });
+
+    await controller.restore();
+    expect(signal?.aborted).toBe(false);
+    await controller.signOut();
+    expect(signal?.aborted).toBe(true);
+    await controller.dispose();
+  });
+
   it('expires authentication, clears credentials, and tears down the client', async () => {
     const saved = credentials();
     const created = composition();
@@ -283,8 +354,10 @@ describe('DshConnectionController', () => {
     });
 
     await controller.restore();
+    jest.useFakeTimers();
     await transport?.fetch('api/test', {});
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await jest.advanceTimersByTimeAsync(60_000);
+    jest.useRealTimers();
 
     expect(clearCredentials).toHaveBeenCalledTimes(1);
     expect(created.dispose).toHaveBeenCalledTimes(1);

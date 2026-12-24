@@ -26,4 +26,4 @@ Releases: https://github.com/gengwg/dsh-android/releases
 
 ## Acceptance infrastructure
 
-The Cloudflare tunnel and dedicated DSH acceptance server were left running after 1.0.1 for future tests; this was not rechecked for 1.0.2 or 1.0.3. Test credentials remain in GitHub Secrets or ignored owner-only local files; no launch tokens, API keys, signing keys, or session logs are committed to the repository.
+The `Real server acceptance` workflow needs a dedicated DSH test server; see the README. Test credentials remain in GitHub Secrets or ignored owner-only local files; no launch tokens, API keys, signing keys, or session logs are committed to the repository.

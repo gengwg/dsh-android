@@ -139,6 +139,7 @@ export class DshConnectionController {
       serverUrl: credentials.serverUrl,
       credentials,
       allowInsecureHttp,
+      signal: this.abort?.signal,
       onCredentialsChange: (updated) => {
         if (!this.isCurrent(operation)) return;
         if (updated.cookies.length === 0) {
@@ -191,7 +192,9 @@ export class DshConnectionController {
     } else if (state === 'disconnected') {
       this.publish({ status: 'reconnecting' });
     } else if (state === 'connecting') {
-      this.publish({ status: 'connecting' });
+      // The client reports a lost connection as connecting again.
+      const lost = this.snapshot.status === 'connected' || this.snapshot.status === 'reconnecting';
+      this.publish({ status: lost ? 'reconnecting' : 'connecting' });
     }
   }
 
@@ -229,6 +232,9 @@ export class DshConnectionController {
     launchToken: string;
     allowInsecureHttp?: boolean;
   }): Promise<void> {
+    // The form unmounts while connecting. Keep the address for it, without the
+    // token if a whole launch link was pasted.
+    this.publish({ serverUrl: input.serverUrl.split(/[?#]/)[0] });
     return this.signIn(
       (signal) => this.dependencies.bootstrapDshConnection({
         serverUrl: input.serverUrl,

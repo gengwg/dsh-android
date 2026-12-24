@@ -29,10 +29,10 @@ export function ConnectionGate({ children }: { children: React.ReactNode }) {
         {snapshot.persistenceWarning && (
           <StatusBanner text="The connection works, but credential storage needs attention." tone="error" />
         )}
-        <View style={styles.content}>
-          <DshClientProvider context={composition.context}>{children}</DshClientProvider>
-        </View>
-        <InteractionOverlay />
+        <DshClientProvider context={composition.context}>
+          <View style={styles.content}>{children}</View>
+          <InteractionOverlay />
+        </DshClientProvider>
       </SafeAreaView>
     </InteractionProvider>
   );

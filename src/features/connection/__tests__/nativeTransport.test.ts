@@ -61,6 +61,7 @@ class FakeWebSocket {
     | undefined;
 
   readyState = 0;
+  private readonly events = new EventTarget();
 
   constructor(
     url: string,
@@ -70,10 +71,16 @@ class FakeWebSocket {
     FakeWebSocket.last = { url, protocols, options };
   }
 
+  emit(type: 'open' | 'error'): void {
+    this.events.dispatchEvent(new Event(type));
+  }
+
   send(_data: string): void {}
   close(_code?: number, _reason?: string): void {}
-  addEventListener: ConnectionWebSocket['addEventListener'] = () => {};
-  removeEventListener: ConnectionWebSocket['removeEventListener'] = () => {};
+  addEventListener = this.events.addEventListener.bind(this.events) as
+    ConnectionWebSocket['addEventListener'];
+  removeEventListener = this.events.removeEventListener.bind(this.events) as
+    ConnectionWebSocket['removeEventListener'];
 }
 
 function transportOptions(
@@ -139,28 +146,26 @@ describe('DSH server and bootstrap validation', () => {
     ).rejects.toThrow('Invalid DSH launch token');
   });
 
-  it('uses the rc.5 GET exchange without following into remote.mux', async () => {
-    const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
-    fetch.mockResolvedValue(
-      response(302, {
-        location: './api/remote.mux',
-        setCookie: [COOKIE],
-      }),
-    );
-
-    const result = await bootstrapDshConnection({
+  function bootstrap(fetch: NativeFetch) {
+    return bootstrapDshConnection({
       serverUrl: 'https://dsh.test',
       launchToken: 'test-launch-token',
-      interactions: 'answer',
       fetch,
       now: NOW,
     });
+  }
 
-    expect(fetch).toHaveBeenCalledTimes(1);
+  it('exchanges the token for a session that outlives one socket', async () => {
+    const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+    fetch
+      .mockResolvedValueOnce(response(303, { location: './', setCookie: [COOKIE] }))
+      .mockResolvedValueOnce(response(404));
+
+    const result = await bootstrap(fetch);
+
+    // The server deletes a /connect credential when its socket closes.
     const [input, init] = fetch.mock.calls[0];
-    expect(String(input)).toBe(
-      'https://dsh.test/connect?token=test-launch-token&interactions=answer',
-    );
+    expect(String(input)).toBe('https://dsh.test/?token=test-launch-token');
     expect(init).toMatchObject({
       method: 'GET',
       credentials: 'omit',
@@ -169,29 +174,48 @@ describe('DSH server and bootstrap validation', () => {
     expect(new Headers(init?.headers).get('Origin')).toBe('https://dsh.test');
     expect(result).toEqual(credentials());
     expect(JSON.stringify(result)).not.toContain('test-launch-token');
+
+    // The check that the session works carries the cookie, never the token.
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [checkUrl, checkInit] = fetch.mock.calls[1];
+    expect(String(checkUrl)).toBe('https://dsh.test/api/remote.mux');
+    expect(new Headers(checkInit?.headers).get('Cookie')).toBe('dsh-auth-test=test-cookie-value');
   });
 
-  it('rejects a cross-authority bootstrap redirect', async () => {
-    const fetch: NativeFetch = async () =>
-      response(302, {
-        location: 'https://evil.test/api/remote.mux',
-        setCookie: [COOKIE],
-      });
+  it.each([
+    ['another host', 'https://evil.test/', 'DSH redirect authority does not match the server'],
+    ['another path', './api/remote.mux', 'Invalid DSH bootstrap redirect'],
+    ['a query', './?next=x', 'Invalid DSH bootstrap redirect'],
+  ])('sends nothing more after a sign-in redirect to %s', async (_case, location, message) => {
+    const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+    fetch.mockResolvedValue(response(303, { location, setCookie: [COOKIE] }));
 
-    await expect(
-      bootstrapDshConnection({
-        serverUrl: 'dsh.test',
-        launchToken: 'test-launch-token',
-        fetch,
-        now: NOW,
-      }),
-    ).rejects.toThrow('DSH redirect authority does not match the server');
+    await expect(bootstrap(fetch)).rejects.toThrow(message);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('separates a refused token from an unreachable server', async () => {
+    await expect(bootstrap(async () => response(401))).rejects.toThrow(
+      'DSH bootstrap returned HTTP 401',
+    );
+    await expect(bootstrap(async () => {
+      throw new Error('connection refused');
+    })).rejects.toThrow('DSH bootstrap request failed');
+  });
+
+  it.each([401, 403])('fails sign-in when the API answers the new session with %i', async (status) => {
+    const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+    fetch
+      .mockResolvedValueOnce(response(303, { location: './', setCookie: [COOKIE] }))
+      .mockResolvedValueOnce(response(status));
+
+    await expect(bootstrap(fetch)).rejects.toThrow(`DSH refused the new session with HTTP ${status}`);
   });
 
   it('redacts token-bearing native fetch failures', async () => {
     const fetch: NativeFetch = async () => {
       throw new Error(
-        'failed https://dsh.test/connect?token=test-launch-token',
+        'failed https://dsh.test/?token=test-launch-token',
       );
     };
 
@@ -286,6 +310,129 @@ describe('authenticated native transport', () => {
     expect(FakeWebSocket.last?.url).toBe('wss://dsh.test/api/remote.mux');
   });
 
+  describe('after a refused socket', () => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    function refusedSocket(fetch: NativeFetch, overrides: Partial<NativeTransportOptions> = {}) {
+      const onAuthenticationFailure = jest.fn();
+      const transport = createNativeTransport(
+        transportOptions(fetch, { onAuthenticationFailure, ...overrides }),
+      );
+      const socket = transport.createWebSocket('https://dsh.test/api/remote.mux') as
+        unknown as FakeWebSocket;
+      return { socket, onAuthenticationFailure };
+    }
+    const settle = (ms = 60_000) => jest.advanceTimersByTimeAsync(ms);
+
+    it('reports a session the server still refuses seconds later', async () => {
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation(async () => response(401));
+      const { socket, onAuthenticationFailure } = refusedSocket(fetch);
+
+      socket.emit('error');
+      await settle(1_000);
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
+      await settle();
+
+      expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+        'https://dsh.test/api/remote.mux',
+        'https://dsh.test/api/remote.mux',
+      ]);
+      expect(onAuthenticationFailure).toHaveBeenCalledTimes(1);
+    });
+
+    // DSH 0.3 answers 401 to a valid cookie for a moment while it starts.
+    it.each([
+      ['a refused socket', false],
+      ['an API call', true],
+    ])('keeps the login when a starting server answers one 401 after %s', async (_case, viaApi) => {
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation(async () => response(404)).mockResolvedValueOnce(response(401));
+      const onAuthenticationFailure = jest.fn();
+      const transport = createNativeTransport(
+        transportOptions(fetch, { onAuthenticationFailure }),
+      );
+
+      if (viaApi) await transport.fetch('api/workspace.list', {});
+      else (transport.createWebSocket('/api/remote.mux') as unknown as FakeWebSocket).emit('error');
+      await settle();
+
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
+    });
+
+    it('runs one check at a time and gives up on one that hangs', async () => {
+      let open = 0;
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+        open += 1;
+        init?.signal?.addEventListener('abort', () => {
+          open -= 1;
+          reject(new Error('aborted'));
+        });
+      }));
+      const { socket } = refusedSocket(fetch);
+
+      for (let i = 0; i < 8; i += 1) {
+        socket.emit('error');
+        await settle(100);
+      }
+      expect(open).toBe(1);
+
+      await settle();
+      expect(open).toBe(0);
+      socket.emit('error');
+      await settle(100);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops between the two answers when the connection ends', async () => {
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockImplementation(async () => response(401));
+      const owner = new AbortController();
+      const { socket, onAuthenticationFailure } = refusedSocket(fetch, { signal: owner.signal });
+
+      socket.emit('error');
+      await settle(1_000);
+      owner.abort();
+      await settle(0);
+      expect(jest.getTimerCount()).toBe(0);
+      await settle();
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, NativeFetch]>([
+      ['is unreachable', async () => { throw new Error('connection refused'); }],
+      ['is unavailable', async () => response(503)],
+      ['still accepts the session', async () => response(404)],
+      ['redirects elsewhere', async () => response(302, { location: 'https://evil.test/' })],
+    ])('keeps the login when the server %s', async (_case, fetch) => {
+      const { socket, onAuthenticationFailure } = refusedSocket(fetch);
+      socket.emit('error');
+      await settle();
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
+    });
+
+    it('does not check a socket that had opened, or a connection that has ended', async () => {
+      const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
+      fetch.mockResolvedValue(response(401));
+
+      const opened = refusedSocket(fetch);
+      opened.socket.emit('open');
+      opened.socket.emit('error');
+
+      const owner = new AbortController();
+      const ended = refusedSocket(fetch, { signal: owner.signal });
+      owner.abort();
+      ended.socket.emit('error');
+
+      await settle();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
   it('refreshes in-memory cookies from RPC Set-Cookie headers', async () => {
     const fetch: jest.MockedFunction<NativeFetch> = jest.fn();
     fetch
@@ -318,7 +465,8 @@ describe('authenticated native transport', () => {
     );
   });
 
-  it('reports HTTP 401 to the connection owner', async () => {
+  it('reports a repeated HTTP 401 to the connection owner', async () => {
+    jest.useFakeTimers();
     const onAuthenticationFailure = jest.fn();
     const transport = createNativeTransport(transportOptions(
       async () => response(401),
@@ -326,6 +474,8 @@ describe('authenticated native transport', () => {
     ));
 
     await transport.fetch('api/workspace.list', {});
+    await jest.advanceTimersByTimeAsync(60_000);
+    jest.useRealTimers();
     expect(onAuthenticationFailure).toHaveBeenCalledTimes(1);
   });
 

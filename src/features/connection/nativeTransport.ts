@@ -1,3 +1,4 @@
+import type { ConnectionWebSocket } from '@deepseek-ai/dsh-client-connection/client';
 import { fetch as expoFetch } from 'expo/fetch';
 
 import {
@@ -23,11 +24,12 @@ const MAX_SERVER_URL_LENGTH = 2048;
 const MAX_LAUNCH_TOKEN_LENGTH = 512;
 const MAX_TRANSPORT_URL_LENGTH = 8192;
 const MAX_LOCATION_LENGTH = 4096;
-const CONNECT_PATH = '/connect';
-const CONNECT_TARGET_PATH = '/api/remote.mux';
+const REMOTE_MUX_PATH = '/api/remote.mux';
 // dsh refuses invitation URLs over 2331 bytes, the QR code capacity it targets.
 const MAX_QR_LOGIN_LENGTH = 2331;
 const QR_LOGIN_SEARCH = '?login=qr';
+const SESSION_CHECK_TIMEOUT_MS = 10_000;
+const SESSION_RECHECK_DELAY_MS = 5_000;
 
 function invalidServerUrl(): never {
   throw new Error('Invalid DSH server URL');
@@ -166,24 +168,22 @@ function launchToken(value: string): string {
   return token;
 }
 
-/** Implements the installed 0.2.1-rc.5 exchange; 0.2.2-alpha.2 has the same fields. */
+/**
+ * Exchanges a launch token as opening its link in a browser does, for a session
+ * that survives reconnects and restarts. The server deletes the credential from
+ * its /connect exchange when the first socket using it closes.
+ */
 export async function bootstrapDshConnection(
   options: BootstrapDshConnectionOptions,
 ): Promise<DshCredentials> {
   const server = parseDshServerUrl(options.serverUrl, options);
   const token = launchToken(options.launchToken);
-  const interactions = options.interactions ?? 'answer';
-  if (interactions !== 'answer' && interactions !== 'none') {
-    throw new Error('Invalid DSH interactions value');
-  }
-
-  const connectUrl = new URL(CONNECT_PATH, server);
-  connectUrl.searchParams.set('token', token);
-  connectUrl.searchParams.set('interactions', interactions);
+  const signInUrl = new URL('/', server);
+  signInUrl.searchParams.set('token', token);
   const doFetch = options.fetch ?? expoFetch;
   let response: Response;
   try {
-    response = await doFetch(connectUrl, {
+    response = await doFetch(signInUrl, {
       method: 'GET',
       headers: { Origin: server.origin },
       credentials: 'omit',
@@ -196,13 +196,13 @@ export async function bootstrapDshConnection(
   }
 
   validateResponseAuthority(response, server);
-  if (response.status !== 302) {
+  if (response.status !== 303) {
     throw new Error(`DSH bootstrap returned HTTP ${response.status}`);
   }
-  const target = redirectTarget(response, connectUrl, server);
+  const target = redirectTarget(response, signInUrl, server);
   if (
     target === null ||
-    target.pathname !== CONNECT_TARGET_PATH ||
+    target.pathname !== '/' ||
     target.search ||
     target.hash
   ) {
@@ -217,7 +217,20 @@ export async function bootstrapDshConnection(
   if (cookies.length === 0) {
     throw new Error('DSH bootstrap did not return reusable credentials');
   }
-  return { version: 1, serverUrl: server.origin, cookies };
+
+  // The page signs in on any host name; only the API refuses one the server does not trust.
+  const transport = createNativeTransport({
+    serverUrl: server.origin,
+    allowInsecureHttp: options.allowInsecureHttp,
+    credentials: { version: 1, serverUrl: server.origin, cookies },
+    fetch: doFetch,
+    now: () => options.now ?? Date.now(),
+  });
+  const { status } = await transport.fetch(REMOTE_MUX_PATH, { signal: options.signal });
+  if (status === 401 || status === 403) {
+    throw new Error(`DSH refused the new session with HTTP ${status}`);
+  }
+  return transport.getCredentials();
 }
 
 export type DshQrLoginFailure = 'invalid-code' | 'unreachable' | 'used-or-expired' | 'refused';
@@ -319,6 +332,18 @@ export async function redeemDshQrLogin(
   return { version: 1, serverUrl: server.origin, cookies };
 }
 
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done);
+  });
+}
+
 export function createNativeTransport(options: NativeTransportOptions): NativeTransport {
   const server = parseDshServerUrl(options.serverUrl, options);
   if (options.credentials.version !== 1) {
@@ -390,9 +415,42 @@ export function createNativeTransport(options: NativeTransportOptions): NativeTr
     }
     validateResponseAuthority(response, server);
     redirectTarget(response, requestUrl, server);
-    if (response.status === 401) options.onAuthenticationFailure?.();
+    if (response.status === 401) void checkSession();
     refreshCookies(response, requestUrl);
     return response;
+  };
+
+  const sessionRefused = async (): Promise<boolean> => {
+    if (options.signal?.aborted) return false;
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), SESSION_CHECK_TIMEOUT_MS);
+    try {
+      const { status } = await authenticatedFetch(REMOTE_MUX_PATH, {
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeout.signal])
+          : timeout.signal,
+      });
+      return status === 401;
+    } catch {
+      // An unreachable server says nothing about the session.
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // A socket does not say why it was refused; the same route over HTTP does.
+  // DSH also answers 401 to a good session for a moment while it starts, so only
+  // a second 401, seconds later, ends the session.
+  let checking = false;
+  const checkSession = async (): Promise<void> => {
+    if (checking || !options.onAuthenticationFailure) return;
+    checking = true;
+    if (await sessionRefused()) {
+      await pause(SESSION_RECHECK_DELAY_MS, options.signal);
+      if (await sessionRefused()) options.onAuthenticationFailure();
+    }
+    checking = false;
   };
 
   return {
@@ -401,11 +459,17 @@ export function createNativeTransport(options: NativeTransportOptions): NativeTr
     createWebSocket(input) {
       const url = resolveWebSocketUrl(input, server);
       const headers = { Origin: server.origin, Cookie: cookieHeader(url) };
+      let socket: ConnectionWebSocket;
       try {
-        return new WebSocketImpl(url.href, [], { headers });
+        socket = new WebSocketImpl(url.href, [], { headers });
       } catch {
         throw new Error('DSH WebSocket could not be created');
       }
+      socket.addEventListener('error', checkSession);
+      socket.addEventListener('open', () => {
+        socket.removeEventListener('error', checkSession);
+      }, { once: true });
+      return socket;
     },
     getCredentials: snapshot,
   };
