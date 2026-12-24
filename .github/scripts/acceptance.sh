@@ -173,7 +173,8 @@ wait_for_text "7361"
 
 adb shell am force-stop io.github.gengwg.dsh
 launch_app
-wait_for_text "DSH Sessions"
+# The "DSH Sessions" header shows without a connection; this needs the server.
+wait_for_text "NEW SESSION"
 
 tap_label "Settings"
 tap_label "SIGN OUT"
