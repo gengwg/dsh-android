@@ -145,6 +145,24 @@ describe('DshConnectionController', () => {
     await controller.dispose();
   });
 
+  it.each([
+    ['https://dsh.example.com', 'https://dsh.example.com'],
+    // A pasted launch link carries the token; only its address may stay on screen.
+    ['https://dsh.example.com/?token=test-launch-token', 'https://dsh.example.com/'],
+  ])('keeps the entered address %s when sign-in fails', async (entered, kept) => {
+    const controller = new DshConnectionController({
+      bootstrapDshConnection: jest.fn(async () => {
+        throw new Error('refused');
+      }),
+    });
+
+    await controller.connect({ serverUrl: entered, launchToken: 'test-launch-token' });
+
+    expect(controller.getSnapshot()).toMatchObject({ status: 'disconnected', serverUrl: kept });
+    expect(JSON.stringify(controller.getSnapshot())).not.toContain('test-launch-token');
+    await controller.dispose();
+  });
+
   it('signs in with a scanned QR code and saves the returned credentials', async () => {
     const qrCredentials = credentials('https://desk.example.com');
     const redeemDshQrLogin = jest.fn(async () => qrCredentials);

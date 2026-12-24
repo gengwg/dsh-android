@@ -232,6 +232,9 @@ export class DshConnectionController {
     launchToken: string;
     allowInsecureHttp?: boolean;
   }): Promise<void> {
+    // The form unmounts while connecting. Keep the address for it, without the
+    // token if a whole launch link was pasted.
+    this.publish({ serverUrl: input.serverUrl.split(/[?#]/)[0] });
     return this.signIn(
       (signal) => this.dependencies.bootstrapDshConnection({
         serverUrl: input.serverUrl,
