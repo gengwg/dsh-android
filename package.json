@@ -1,6 +1,6 @@
 {
   "name": "dsh-android",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "license": "SEE LICENSE IN LICENSE",
   "main": "index.ts",
   "dependencies": {

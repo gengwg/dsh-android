@@ -2,7 +2,7 @@
   "expo": {
     "name": "dsh-android",
     "slug": "dsh-android",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "scheme": "dsh-android",
     "icon": "./assets/icon.png",
@@ -28,7 +28,7 @@
         "android.permission.USE_FINGERPRINT"
       ],
       "package": "io.github.gengwg.dsh",
-      "versionCode": 4
+      "versionCode": 5
     },
     "web": {
       "favicon": "./assets/favicon.png"
