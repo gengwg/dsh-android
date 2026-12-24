@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { useDshClient, useSessionListSnapshot } from '../client/DshClientProvider';
 import { useObservable } from '../client/useObservable';
+import { pendingCommand } from './pendingCommand';
 import type { ApprovalInteractionCard } from './types';
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
@@ -11,24 +12,12 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
   }
 }
 
-/** One `name: value` line per argument, or the raw text when it is not a JSON object. */
-function describeArguments(raw: string): string {
-  try {
-    const args: unknown = JSON.parse(raw);
-    if (typeof args !== 'object' || args === null || Array.isArray(args)) return raw;
-    return Object.entries(args)
-      .map(([name, value]) => `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
-      .join('\n');
-  } catch {
-    return raw;
-  }
-}
-
 /**
  * Finds what an approval would run. The request carries only the tool name and
  * a reason the model wrote, so the call itself comes from the session history.
  */
-export function useApprovalCall({ sessionId, callId }: ApprovalInteractionCard) {
+export function useApprovalCall(card: ApprovalInteractionCard) {
+  const { sessionId, callId } = card;
   const client = useDshClient();
   const [reference, setReference] = useState<SessionReference>();
 
@@ -52,16 +41,14 @@ export function useApprovalCall({ sessionId, callId }: ApprovalInteractionCard) 
   const sessionTitle = useSessionListSnapshot()?.byId[sessionId]?.displayTitle ?? sessionId;
   const openState = useObservable(reference?.binding.session)?.openState ?? 'loading';
   const entries = useObservable(reference?.binding.eventSource)?.entries ?? [];
-  for (const { event } of entries) {
-    if (event.type === 'tool/call' && event.data.callId === callId) {
-      return { sessionTitle, command: describeArguments(event.data.arguments) };
-    }
-  }
-  const loading = callId !== undefined && (openState === 'cold' || openState === 'loading');
+  const command = pendingCommand(entries, card);
+  const loading = command === undefined && callId !== undefined
+    && (openState === 'cold' || openState === 'loading');
   return {
     sessionTitle,
-    command: loading
+    loading,
+    command: command ?? (loading
       ? 'Loading the command…'
-      : 'The command could not be shown. Check it in DSH before you allow it.',
+      : 'The command could not be shown. Check it in DSH before you allow it.'),
   };
 }

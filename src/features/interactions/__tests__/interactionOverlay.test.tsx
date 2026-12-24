@@ -16,9 +16,16 @@ function observable<T>(value: T) {
   return { getSnapshot: () => value, subscribe: () => () => {} };
 }
 
-function toolCall(callId: string, args: string) {
-  return { type: 'event', event: { type: 'tool/call', data: { callId, name: 'bash', arguments: args } } };
-}
+const entry = (type: string, data: object) => ({ type: 'event', event: { type, data } });
+const toolCall = (callId: string, args: string, name = 'bash') =>
+  entry('tool/call', { callId, name, arguments: args });
+const toolResult = (callId: string) => entry('tool/result', { message: { toolCallId: callId } });
+const REASON = 'I only want to list the files.';
+const asked = (callId: string, id = 'ask-1', reason = REASON) =>
+  entry('approval/asked', { id, callId, toolName: 'bash', reason });
+const decided = (id: string) => entry('approval/decided', { id, outcome: 'allowed-once' });
+
+const NOT_SHOWN = 'The command could not be shown. Check it in DSH before you allow it.';
 
 function client(openState: string, entries: object[]) {
   const release = jest.fn();
@@ -43,7 +50,7 @@ async function renderApproval(context: Context, callId?: ToolCallId) {
   const controller = new NativeInteractionController();
   const decision = controller.receiveApproval(SESSION_ID, {
     toolName: 'bash',
-    reason: 'I only want to list the files.',
+    reason: REASON,
     ...(callId === undefined ? {} : { callId }),
   }, async () => 'unavailable');
   const renderer = createRoot();
@@ -59,7 +66,12 @@ async function renderApproval(context: Context, callId?: ToolCallId) {
     .flatMap(node => [node.props.children].flat())
     .filter(child => typeof child === 'string')
     .join('\n');
-  return { controller, decision, renderer, text };
+  const disabled = (label: string) => renderer.container.queryAll(
+    node => typeof node.props.onClick === 'function'
+      && node.queryAll(child => child.props.children === label).length > 0,
+  )[0]?.props.accessibilityState?.disabled === true;
+  const buttons = { allow: !disabled('Allow once'), reject: !disabled('Reject') };
+  return { controller, decision, renderer, text, buttons };
 }
 
 describe('approval card', () => {
@@ -67,6 +79,7 @@ describe('approval card', () => {
     const { context, retain, release } = client('open', [
       toolCall('call-0', '{"command":"ls"}'),
       toolCall('call-1', '{"command":"rm -rf build\\nrm -rf dist","timeoutMs":5000}'),
+      asked('call-1'),
     ]);
     const { controller, renderer, text } = await renderApproval(context, CALL_ID);
 
@@ -81,9 +94,60 @@ describe('approval card', () => {
   });
 
   it('shows arguments it cannot read as they are', async () => {
-    const { context } = client('open', [toolCall('call-1', '{"command":"rm -rf')]);
+    const { context } = client('open', [toolCall('call-1', '{"command":"rm -rf'), asked('call-1')]);
     const { renderer, text } = await renderApproval(context, CALL_ID);
     expect(text).toContain('{"command":"rm -rf');
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('shows the pending call when the model reused its id', async () => {
+    const { context } = client('open', [
+      toolCall('call-1', '{"command":"ls"}'),
+      toolResult('call-1'),
+      toolCall('call-1', '{"command":"rm -rf ~"}'),
+      asked('call-1'),
+    ]);
+    const { renderer, text } = await renderApproval(context, CALL_ID);
+    expect(text).toContain('command: rm -rf ~');
+    expect(text).not.toContain('command: ls');
+    await act(async () => { renderer.unmount(); });
+  });
+
+  it('shows a command started from inside run_code', async () => {
+    const nested = { rootCallId: 'root', parentCallId: 'root', subCallId: 'call-1', name: 'bash' };
+    const { context } = client('open', [
+      toolCall('root', '{"code":"…"}', 'run_code'),
+      entry('tool/ptc-dispatch-start', { ...nested, arguments: { command: 'ls' } }),
+      entry('tool/ptc-dispatch', { ...nested, arguments: { command: 'ls' } }),
+      entry('tool/ptc-dispatch-start', { ...nested, arguments: { command: 'rm -rf ~' } }),
+      asked('call-1'),
+    ]);
+    const { renderer, text } = await renderApproval(context, CALL_ID);
+    expect(text).toContain('command: rm -rf ~');
+    expect(text).not.toContain('command: ls');
+    await act(async () => { renderer.unmount(); });
+  });
+
+  const ls = toolCall('call-1', '{"command":"ls"}');
+  it.each<[string, object[]]>([
+    ['already has a result', [ls, asked('call-1'), toolResult('call-1')]],
+    ['shares its id with another unfinished call', [
+      ls, toolCall('call-1', '{"command":"rm -rf ~"}'), asked('call-1'),
+    ]],
+    ['shares its id with a parallel call that finished', [
+      ls, toolCall('call-1', '{"command":"rm -rf ~"}'), toolResult('call-1'), asked('call-1'),
+    ]],
+    ['was not the one asked about', [ls]],
+    // Just after a reconnect the history can still end at an older request.
+    ['was asked about for another reason', [ls, asked('call-1', 'old', 'Show the folder.')]],
+    ['was asked about and already decided', [ls, asked('call-1', 'old'), decided('old')]],
+    ['is for another tool', [toolCall('call-1', '{"command":"ls"}', 'read'), asked('call-1')]],
+    ['has no arguments', [toolCall('call-1', ''), asked('call-1')]],
+  ])('shows no command when the matching call %s', async (_case, entries) => {
+    const { context } = client('open', entries);
+    const { renderer, text } = await renderApproval(context, CALL_ID);
+    expect(text).toContain(NOT_SHOWN);
+    expect(text).not.toContain('command: ');
     await act(async () => { renderer.unmount(); });
   });
 
@@ -93,15 +157,17 @@ describe('approval card', () => {
     ['the request names no call', 'open', undefined],
   ])('says so when %s', async (_case, openState, callId) => {
     const { context } = client(openState, []);
-    const { renderer, text } = await renderApproval(context, callId);
-    expect(text).toContain('The command could not be shown. Check it in DSH before you allow it.');
+    const { renderer, text, buttons } = await renderApproval(context, callId);
+    expect(text).toContain(NOT_SHOWN);
+    expect(buttons).toEqual({ allow: true, reject: true });
     await act(async () => { renderer.unmount(); });
   });
 
-  it('does not claim that before the session has loaded', async () => {
+  it('can be rejected but not allowed while the command loads', async () => {
     const { context } = client('loading', []);
-    const { renderer, text } = await renderApproval(context, CALL_ID);
+    const { renderer, text, buttons } = await renderApproval(context, CALL_ID);
     expect(text).toContain('Loading the command…');
+    expect(buttons).toEqual({ allow: false, reject: true });
     await act(async () => { renderer.unmount(); });
   });
 });

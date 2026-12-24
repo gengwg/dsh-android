@@ -6,14 +6,14 @@ export function ApprovalCard({
   sessionTitle,
   command,
   reason,
-  busy,
+  loading,
   onDecision,
 }: {
   toolName: string;
   sessionTitle: string;
   command: string;
   reason?: string;
-  busy?: boolean;
+  loading: boolean;
   onDecision: (outcome: Extract<ApprovalOutcome, 'allowed-once' | 'rejected'>) => void;
 }) {
   return (
@@ -23,8 +23,8 @@ export function ApprovalCard({
       {reason ? <Text selectable>{reason}</Text> : null}
       <Text selectable style={styles.command}>{command}</Text>
       <View style={styles.actions}>
-        <Button title="Allow once" disabled={busy} onPress={() => onDecision('allowed-once')} />
-        <Button title="Reject" color="#b91c1c" disabled={busy} onPress={() => onDecision('rejected')} />
+        <Button title="Allow once" disabled={loading} onPress={() => onDecision('allowed-once')} />
+        <Button title="Reject" color="#b91c1c" onPress={() => onDecision('rejected')} />
       </View>
     </View>
   );
