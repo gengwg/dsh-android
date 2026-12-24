@@ -52,7 +52,7 @@ describe('saved workspace', () => {
     expect(mockStored.get(KEY)).toBe('second');
 
     mockWorkspaces = workspaces('ready', ['first', 'second']);
-    await act(async () => { renderer.render(<SessionsScreen key="loaded" />); });
+    await act(async () => { renderer.render(<SessionsScreen />); });
     expect(mockStored.get(KEY)).toBe('second');
     await act(async () => { renderer.unmount(); });
   });
