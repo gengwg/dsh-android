@@ -40,6 +40,13 @@ These are facts about the app; choose the form answers in Play Console.
 
 From 1.0.3 the app declares only `INTERNET`, `ACCESS_NETWORK_STATE`, and `VIBRATE`; 1.0.2 also declared unused template permissions (overlay, storage up to Android 12, biometric). `INTERNET` and `ACCESS_NETWORK_STATE` are used to reach the DSH server and to reconnect. `VIBRATE` comes from React Native. No camera, microphone, location, or contacts permission is requested.
 
+## Release notes for 1.0.4
+
+- Security: the app no longer follows a redirected live connection, which could send your session to another server.
+- Approval cards show the command and the session, or say that the command could not be shown.
+- Sign-ins with a launch token survive reconnects and restarts. If you signed in that way, sign in once more after updating.
+- A lost connection shows as reconnecting, and drafts, the server address and the chosen workspace are kept correctly.
+
 ## Release notes for 1.0.3
 
 - QR sign-in errors say what went wrong, such as a server the phone cannot reach.
